@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "api-gateway"
+    static_configs:
+      - targets: ["api-gateway:8000"]
+    metrics_path: /metrics
+
+  - job_name: "auth-service"
+    static_configs:
+      - targets: ["auth-service:8001"]
+
+  - job_name: "boq-service"
+    static_configs:
+      - targets: ["boq-service:8002"]
+
+  - job_name: "worklog-service"
+    static_configs:
+      - targets: ["worklog-service:8003"]
+
+  - job_name: "inventory-service"
+    static_configs:
+      - targets: ["inventory-service:8004"]
+
+  - job_name: "ai-service"
+    static_configs:
+      - targets: ["ai-service:8005"]

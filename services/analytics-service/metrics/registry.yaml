@@ -1,0 +1,62 @@
+# Semantic Layer — Phase 1 metric registry
+version: "1.0"
+
+metrics:
+  boq_progress_by_category:
+    label: "Tiến độ theo hạng mục"
+    description: "Trung bình % tiến độ BOQ theo hạng mục"
+    dimensions: [category]
+    measures: [avg_progress_pct, total_amount]
+    default_chart: bar
+    sql: |
+      SELECT category, avg_progress_pct, total_amount, item_count
+      FROM analytics.v_boq_progress_by_category
+      WHERE project_id = :project_id
+      ORDER BY avg_progress_pct ASC
+
+  delayed_work_items:
+    label: "Hạng mục chậm tiến độ"
+    description: "Công tác có tiến độ thực tế thấp hơn kế hoạch"
+    dimensions: [work_item, category]
+    measures: [planned_pct, actual_pct, delay_pct]
+    default_chart: bar
+    sql: |
+      SELECT work_item, category, planned_pct, actual_pct, delay_pct
+      FROM analytics.v_delayed_work_items
+      WHERE project_id = :project_id
+      ORDER BY delay_pct DESC
+      LIMIT 15
+
+  material_stock_status:
+    label: "Tình trạng tồn kho vật tư"
+    description: "So sánh tồn kho hiện tại với mức tối thiểu"
+    dimensions: [material_name, category]
+    measures: [stock_qty, min_stock, shortage_qty]
+    default_chart: bar
+    sql: |
+      SELECT material_name, category, stock_qty, min_stock, shortage_qty, status
+      FROM analytics.v_material_stock_status
+      ORDER BY shortage_qty DESC
+
+  boq_cost_by_category:
+    label: "Giá trị BOQ theo hạng mục"
+    description: "Tổng thành tiền BOQ theo hạng mục"
+    dimensions: [category]
+    measures: [total_amount]
+    default_chart: pie
+    sql: |
+      SELECT category, total_amount, avg_progress_pct
+      FROM analytics.v_boq_progress_by_category
+      WHERE project_id = :project_id
+      ORDER BY total_amount DESC
+
+  project_kpi:
+    label: "KPI tổng quan dự án"
+    description: "Chỉ số tổng hợp dự án"
+    dimensions: [name]
+    measures: [progress_pct, delayed_items, material_alerts]
+    default_chart: bar
+    sql: |
+      SELECT name, progress_pct, delayed_items, material_alerts, boq_items
+      FROM analytics.v_project_kpi
+      WHERE project_id = :project_id

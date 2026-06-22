@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "ag-grid-community/styles/ag-grid.css";
+@import "ag-grid-community/styles/ag-theme-alpine.css";
+
+:root {
+  --sidebar-width: 240px;
+  --topbar-height: 48px;
+  --modulebar-height: 40px;
+}
+
+body {
+  @apply bg-base-bg text-base-text antialiased;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+/* AG Grid — Base/FastCons style */
+.ag-theme-base {
+  --ag-header-background-color: #5B5FC7;
+  --ag-header-foreground-color: #fff;
+  --ag-row-hover-color: #F3F4FF;
+  --ag-border-color: #E4E7EC;
+  --ag-font-size: 13px;
+  --ag-font-family: Inter, system-ui, sans-serif;
+}
+
+.boq-group-row {
+  font-weight: 600;
+  background-color: #F3F4F6 !important;
+}
+
+.boq-level-1 { padding-left: 8px; }
+.boq-level-2 { padding-left: 24px; }
+.boq-level-3 { padding-left: 40px; }
+
+/* AI Assistant animations */
+@keyframes typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-6px); opacity: 1; }
+}
+@keyframes shimmer-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes blink-cursor {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+
+.typing-dot {
+  @apply w-2 h-2 rounded-full bg-base-gold;
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
+.animate-shimmer-bar {
+  animation: shimmer-bar 1.8s ease-in-out infinite;
+}
+.animate-fade-in {
+  animation: fade-in 0.35s ease-out forwards;
+}
+.animate-slide-up {
+  animation: slide-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.animate-blink-cursor {
+  animation: blink-cursor 0.9s step-end infinite;
+}
+.animate-pulse-soft {
+  animation: pulse-soft 2s ease-in-out infinite;
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white
+      bg-base-accent hover:bg-base-accent-dark rounded transition-colors;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center gap-1.5 px-3 py-1.5 text-sm text-base-text
+      bg-white border border-base-border hover:bg-gray-50 rounded transition-colors;
+  }
+}

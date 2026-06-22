@@ -1,0 +1,88 @@
+# Minimal stack for AI chatbot — NO Redis (avoids corrupted redis image blob on Docker Desktop)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rcpm
+      POSTGRES_PASSWORD: rcpm_secret
+      POSTGRES_DB: road_construction_pm
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/analytics_views.sql:/docker-entrypoint-initdb.d/02-analytics_views.sql:ro
+      - ./database/seed_demo_analytics.sql:/docker-entrypoint-initdb.d/03-seed_demo_analytics.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rcpm -d road_construction_pm"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://rcpm:rcpm_secret@postgres:5432/road_construction_pm
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-jwt-secret-change-in-production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8001:8001"
+
+  analytics-service:
+    build:
+      context: .
+      dockerfile: services/analytics-service/Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://rcpm:rcpm_secret@postgres:5432/road_construction_pm
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-jwt-secret-change-in-production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8006:8006"
+
+  ai-service:
+    build:
+      context: .
+      dockerfile: services/ai-service/Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://rcpm:rcpm_secret@postgres:5432/road_construction_pm
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-jwt-secret-change-in-production}
+      ANALYTICS_SERVICE_URL: http://analytics-service:8006
+    depends_on:
+      - postgres
+      - analytics-service
+    ports:
+      - "8005:8005"
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    env_file: .env
+    environment:
+      REDIS_URL: redis://127.0.0.1:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-jwt-secret-change-in-production}
+      CORS_ORIGINS: http://localhost:3000
+      AUTH_SERVICE_URL: http://auth-service:8001
+      AI_SERVICE_URL: http://ai-service:8005
+      ANALYTICS_SERVICE_URL: http://analytics-service:8006
+      SKIP_REDIS: "true"
+    depends_on:
+      - auth-service
+      - ai-service
+      - analytics-service
+    ports:
+      - "8000:8000"
+
+volumes:
+  postgres_data:

@@ -1,0 +1,20 @@
+fastapi>=0.109.0
+uvicorn[standard]==0.30.6
+sqlalchemy[asyncio]>=2.0.25
+asyncpg>=0.29.0
+pydantic>=2.5.0
+python-jose[cryptography]>=3.3.0
+redis>=5.0.0
+celery>=5.3.0
+httpx>=0.26.0
+structlog>=24.1.0
+prometheus-client>=0.19.0
+langchain>=0.1.0
+langchain-openai>=0.0.5
+langgraph>=0.0.20
+# Re-pin uvicorn after langchain (prevents ImportError on startup)
+uvicorn[standard]==0.30.6
+qdrant-client>=1.7.0
+langfuse>=2.0.0
+openai>=1.10.0
+sse-starlette>=1.8.0
