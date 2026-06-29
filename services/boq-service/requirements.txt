@@ -10,6 +10,7 @@ celery>=5.3.0
 openpyxl>=3.1.2
 pandas>=2.1.0
 minio>=7.2.0
+google-cloud-storage>=2.16.0
 httpx>=0.26.0
 structlog>=24.1.0
 prometheus-client>=0.19.0

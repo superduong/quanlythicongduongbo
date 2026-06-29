@@ -71,6 +71,7 @@ cd frontend && npm install && npm run dev
 - [AI Architecture](./docs/AI_ARCHITECTURE.md)
 - [Analytics / Semantic Layer](./docs/ANALYTICS_ARCHITECTURE.md)
 - [Deployment](./docs/DEPLOYMENT.md)
+- [GCP Deployment](./docs/GCP_DEPLOYMENT.md)
 
 ## License
 

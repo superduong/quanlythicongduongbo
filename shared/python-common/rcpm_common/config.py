@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     minio_access_key: str = "minioadmin"
     minio_secret_key: str = "minioadmin"
     minio_secure: bool = False
+    storage_backend: Literal["minio", "gcs"] = "minio"
+    gcs_bucket_boq: str = "boq-files"
+    gcs_bucket_worklog: str = "worklog-images"
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str = ""

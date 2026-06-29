@@ -10,7 +10,7 @@ from rcpm_common.events import DomainEvent, EventType, publish_event
 
 from app.models import BOQImport, BOQItem
 from app.services.excel_parser import build_tree_hierarchy, parse_excel_boq
-from app.services.minio_client import get_minio_client
+from app.services.minio_client import read_boq_file
 
 
 async def run_import(import_id: str, file_path: str, project_id: str, user_id: str) -> None:
@@ -21,11 +21,7 @@ async def run_import(import_id: str, file_path: str, project_id: str, user_id: s
             return
 
         try:
-            bucket, object_key = file_path.split("/", 1)
-            client = get_minio_client()
-            response = client.get_object(bucket, object_key)
-            content = response.read()
-            response.close()
+            content = read_boq_file(file_path)
 
             column_map = None
             header_row, data_start_row = 1, 2

@@ -8,6 +8,8 @@
 | `staging` | Integration testing | K8s / Docker Swarm |
 | `prod` | Production | K8s + managed PostgreSQL |
 
+For the Google Cloud path, see [GCP Deployment](./GCP_DEPLOYMENT.md).
+
 ## Local Development
 
 ```bash

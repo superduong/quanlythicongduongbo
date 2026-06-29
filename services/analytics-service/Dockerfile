@@ -9,4 +9,4 @@ COPY services/analytics-service/metrics ./metrics
 COPY services/analytics-service/app ./app
 ENV PYTHONPATH=/app:/shared/python-common
 EXPOSE 8006
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8006"]
+CMD ["sh", "-c", "python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8006}"]
