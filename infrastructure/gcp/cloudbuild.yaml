@@ -1,0 +1,35 @@
+substitutions:
+  _REGISTRY: asia-southeast1-docker.pkg.dev/$PROJECT_ID/rcpm-containers
+  _TAG: latest
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/api-gateway:${_TAG}", "-f", "services/api-gateway/Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/auth-service:${_TAG}", "-f", "services/auth-service/Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/boq-service:${_TAG}", "-f", "services/boq-service/Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/worklog-service:${_TAG}", "-f", "services/worklog-service/Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/inventory-service:${_TAG}", "-f", "services/inventory-service/Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/ai-service:${_TAG}", "-f", "services/ai-service/Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/analytics-service:${_TAG}", "-f", "services/analytics-service/Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGISTRY}/frontend:${_TAG}", "-f", "frontend/Dockerfile", "frontend"]
+
+images:
+  - "${_REGISTRY}/api-gateway:${_TAG}"
+  - "${_REGISTRY}/auth-service:${_TAG}"
+  - "${_REGISTRY}/boq-service:${_TAG}"
+  - "${_REGISTRY}/worklog-service:${_TAG}"
+  - "${_REGISTRY}/inventory-service:${_TAG}"
+  - "${_REGISTRY}/ai-service:${_TAG}"
+  - "${_REGISTRY}/analytics-service:${_TAG}"
+  - "${_REGISTRY}/frontend:${_TAG}"
+
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY

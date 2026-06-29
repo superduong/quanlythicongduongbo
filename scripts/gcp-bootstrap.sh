@@ -17,6 +17,7 @@ RUNTIME_SERVICE_ACCOUNT="${RUNTIME_SERVICE_ACCOUNT:-rcpm-cloud-run}"
 SQL_INSTANCE="${SQL_INSTANCE:-rcpm-postgres}"
 SQL_DATABASE="${SQL_DATABASE:-road_construction_pm}"
 SQL_USER="${SQL_USER:-rcpm}"
+SQL_EDITION="${SQL_EDITION:-ENTERPRISE}"
 SQL_TIER="${SQL_TIER:-db-custom-1-3840}"
 SQL_AVAILABILITY_TYPE="${SQL_AVAILABILITY_TYPE:-ZONAL}"
 REDIS_INSTANCE="${REDIS_INSTANCE:-rcpm-redis}"
@@ -51,6 +52,13 @@ if ! gcloud iam service-accounts describe "${SERVICE_ACCOUNT_EMAIL}" >/dev/null 
     --display-name="RCPM Cloud Run runtime"
 fi
 
+for _ in $(seq 1 12); do
+  if gcloud iam service-accounts describe "${SERVICE_ACCOUNT_EMAIL}" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 5
+done
+
 for role in \
   roles/cloudsql.client \
   roles/secretmanager.secretAccessor \
@@ -65,6 +73,7 @@ done
 if ! gcloud sql instances describe "${SQL_INSTANCE}" >/dev/null 2>&1; then
   gcloud sql instances create "${SQL_INSTANCE}" \
     --database-version=POSTGRES_16 \
+    --edition="${SQL_EDITION}" \
     --region="${REGION}" \
     --tier="${SQL_TIER}" \
     --storage-type=SSD \
