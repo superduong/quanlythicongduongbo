@@ -141,7 +141,7 @@ gcloud run deploy "frontend" \
   --memory=512Mi \
   --min-instances="${MIN_INSTANCES}" \
   --max-instances="${MAX_INSTANCES}" \
-  --set-env-vars="APP_ENV=production,API_GATEWAY_URL=${API_GATEWAY_URL}"
+  --set-env-vars="APP_ENV=production,API_GATEWAY_URL=${API_GATEWAY_URL},API_BACKEND_URL=${API_GATEWAY_URL}"
 
 FRONTEND_URL="$(service_url frontend)"
 
