@@ -1,0 +1,264 @@
+name: Deploy to Azure Container Apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "services/**"
+      - "shared/**"
+      - ".github/workflows/azure-container-apps.yml"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+  CONTAINERAPPS_ENVIRONMENT: ${{ vars.AZURE_CONTAINERAPPS_ENVIRONMENT }}
+  ACR_PULL_IDENTITY_ID: ${{ vars.AZURE_ACR_PULL_IDENTITY_ID }}
+  LOCATION: ${{ vars.AZURE_LOCATION || 'southeastasia' }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build:
+    name: Build and push images
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: frontend
+            context: ./frontend
+            dockerfile: ./frontend/Dockerfile
+          - image: api-gateway
+            context: .
+            dockerfile: ./services/api-gateway/Dockerfile
+          - image: auth-service
+            context: .
+            dockerfile: ./services/auth-service/Dockerfile
+          - image: boq-service
+            context: .
+            dockerfile: ./services/boq-service/Dockerfile
+          - image: worklog-service
+            context: .
+            dockerfile: ./services/worklog-service/Dockerfile
+          - image: inventory-service
+            context: .
+            dockerfile: ./services/inventory-service/Dockerfile
+          - image: ai-service
+            context: .
+            dockerfile: ./services/ai-service/Dockerfile
+          - image: analytics-service
+            context: .
+            dockerfile: ./services/analytics-service/Dockerfile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Login to ACR with Azure token
+        id: acr
+        run: |
+          ACR_TOKEN=$(az acr login --name "$ACR_NAME" --expose-token --query accessToken -o tsv)
+          ACR_LOGIN_SERVER=$(az acr show --name "$ACR_NAME" --query loginServer -o tsv)
+          echo "$ACR_TOKEN" | docker login "$ACR_LOGIN_SERVER" \
+            --username 00000000-0000-0000-0000-000000000000 \
+            --password-stdin
+          echo "login_server=$ACR_LOGIN_SERVER" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push ${{ matrix.image }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ steps.acr.outputs.login_server }}/${{ matrix.image }}:${{ env.IMAGE_TAG }}
+            ${{ steps.acr.outputs.login_server }}/${{ matrix.image }}:latest
+
+  deploy:
+    name: Deploy container apps
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Resolve Azure resource values
+        run: |
+          ACR_LOGIN_SERVER=$(az acr show --name "$ACR_NAME" --query loginServer -o tsv)
+          REDIS_HOST=$(az redis show -g "$RESOURCE_GROUP" -n "${{ vars.AZURE_REDIS_NAME }}" --query hostName -o tsv)
+          REDIS_KEY=$(az redis list-keys -g "$RESOURCE_GROUP" -n "${{ vars.AZURE_REDIS_NAME }}" --query primaryKey -o tsv)
+
+          echo "ACR_LOGIN_SERVER=$ACR_LOGIN_SERVER" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgresql+asyncpg://${{ secrets.POSTGRES_USERNAME }}:${{ secrets.POSTGRES_PASSWORD }}@${{ vars.POSTGRES_HOST }}:5432/${{ vars.POSTGRES_DATABASE }}?ssl=require" >> "$GITHUB_ENV"
+          echo "REDIS_URL=rediss://:$REDIS_KEY@$REDIS_HOST:6380/0" >> "$GITHUB_ENV"
+          echo "CELERY_BROKER_URL=rediss://:$REDIS_KEY@$REDIS_HOST:6380/1" >> "$GITHUB_ENV"
+          echo "CELERY_RESULT_BACKEND=rediss://:$REDIS_KEY@$REDIS_HOST:6380/2" >> "$GITHUB_ENV"
+
+      - name: Deploy stateful compatibility services
+        run: |
+          az containerapp up \
+            --name minio \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image quay.io/minio/minio:latest \
+            --target-port 9000 \
+            --ingress internal \
+            --transport auto \
+            --command "minio" \
+            --args "server" "/data" "--console-address" ":9001" \
+            --env-vars MINIO_ROOT_USER=${{ secrets.MINIO_ROOT_USER }} MINIO_ROOT_PASSWORD=${{ secrets.MINIO_ROOT_PASSWORD }}
+
+          az containerapp up \
+            --name qdrant \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image qdrant/qdrant:latest \
+            --target-port 6333 \
+            --ingress internal \
+            --transport auto
+
+          MINIO_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n minio --query properties.configuration.ingress.fqdn -o tsv)
+          QDRANT_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n qdrant --query properties.configuration.ingress.fqdn -o tsv)
+          echo "MINIO_ENDPOINT=$MINIO_FQDN" >> "$GITHUB_ENV"
+          echo "QDRANT_URL=https://$QDRANT_FQDN" >> "$GITHUB_ENV"
+
+      - name: Deploy internal API services
+        run: |
+          common_env="APP_ENV=production DEBUG=false DATABASE_URL=$DATABASE_URL JWT_SECRET_KEY=${{ secrets.JWT_SECRET_KEY }} CORS_ORIGINS=${{ vars.CORS_ORIGINS }}"
+          redis_env="REDIS_URL=$REDIS_URL CELERY_BROKER_URL=$CELERY_BROKER_URL CELERY_RESULT_BACKEND=$CELERY_RESULT_BACKEND"
+          minio_env="MINIO_ENDPOINT=$MINIO_ENDPOINT MINIO_ACCESS_KEY=${{ secrets.MINIO_ROOT_USER }} MINIO_SECRET_KEY=${{ secrets.MINIO_ROOT_PASSWORD }} MINIO_SECURE=true"
+
+          az containerapp up \
+            --name auth-service \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/auth-service:$IMAGE_TAG" \
+            --target-port 8001 \
+            --ingress internal \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars $common_env REDIS_URL=$REDIS_URL
+
+          az containerapp up \
+            --name analytics-service \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/analytics-service:$IMAGE_TAG" \
+            --target-port 8006 \
+            --ingress internal \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars $common_env
+
+          ANALYTICS_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n analytics-service --query properties.configuration.ingress.fqdn -o tsv)
+
+          az containerapp up \
+            --name boq-service \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/boq-service:$IMAGE_TAG" \
+            --target-port 8002 \
+            --ingress internal \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars $common_env $redis_env $minio_env
+
+          az containerapp up \
+            --name worklog-service \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/worklog-service:$IMAGE_TAG" \
+            --target-port 8003 \
+            --ingress internal \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars $common_env REDIS_URL=$REDIS_URL $minio_env
+
+          az containerapp up \
+            --name inventory-service \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/inventory-service:$IMAGE_TAG" \
+            --target-port 8004 \
+            --ingress internal \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars $common_env
+
+          az containerapp up \
+            --name ai-service \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/ai-service:$IMAGE_TAG" \
+            --target-port 8005 \
+            --ingress internal \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars $common_env QDRANT_URL=$QDRANT_URL OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }} LLM_PROVIDER=${{ vars.LLM_PROVIDER || 'openai' }} LLM_MODEL=${{ vars.LLM_MODEL || 'gpt-4o-mini' }} ANALYTICS_SERVICE_URL=https://$ANALYTICS_FQDN
+
+      - name: Deploy worker and edge apps
+        run: |
+          AUTH_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n auth-service --query properties.configuration.ingress.fqdn -o tsv)
+          BOQ_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n boq-service --query properties.configuration.ingress.fqdn -o tsv)
+          WORKLOG_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n worklog-service --query properties.configuration.ingress.fqdn -o tsv)
+          INVENTORY_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n inventory-service --query properties.configuration.ingress.fqdn -o tsv)
+          AI_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n ai-service --query properties.configuration.ingress.fqdn -o tsv)
+          ANALYTICS_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n analytics-service --query properties.configuration.ingress.fqdn -o tsv)
+
+          az containerapp up \
+            --name boq-worker \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/boq-service:$IMAGE_TAG" \
+            --ingress disabled \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --command "celery" \
+            --args "-A" "app.tasks.celery_app" "worker" "--loglevel=info" \
+            --env-vars APP_ENV=production DEBUG=false DATABASE_URL=$DATABASE_URL CELERY_BROKER_URL=$CELERY_BROKER_URL REDIS_URL=$REDIS_URL MINIO_ENDPOINT=$MINIO_ENDPOINT MINIO_ACCESS_KEY=${{ secrets.MINIO_ROOT_USER }} MINIO_SECRET_KEY=${{ secrets.MINIO_ROOT_PASSWORD }} MINIO_SECURE=true
+
+          az containerapp up \
+            --name api-gateway \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/api-gateway:$IMAGE_TAG" \
+            --target-port 8000 \
+            --ingress external \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars APP_ENV=production DEBUG=false REDIS_URL=$REDIS_URL JWT_SECRET_KEY=${{ secrets.JWT_SECRET_KEY }} CORS_ORIGINS=${{ vars.CORS_ORIGINS }} AUTH_SERVICE_URL=https://$AUTH_FQDN BOQ_SERVICE_URL=https://$BOQ_FQDN WORKLOG_SERVICE_URL=https://$WORKLOG_FQDN INVENTORY_SERVICE_URL=https://$INVENTORY_FQDN AI_SERVICE_URL=https://$AI_FQDN ANALYTICS_SERVICE_URL=https://$ANALYTICS_FQDN
+
+          GATEWAY_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n api-gateway --query properties.configuration.ingress.fqdn -o tsv)
+
+          az containerapp up \
+            --name frontend \
+            --resource-group "$RESOURCE_GROUP" \
+            --environment "$CONTAINERAPPS_ENVIRONMENT" \
+            --image "$ACR_LOGIN_SERVER/frontend:$IMAGE_TAG" \
+            --target-port 3000 \
+            --ingress external \
+            --registry-server "$ACR_LOGIN_SERVER" \
+            --registry-identity "$ACR_PULL_IDENTITY_ID" \
+            --env-vars NODE_ENV=production API_BACKEND_URL=https://$GATEWAY_FQDN NEXT_PUBLIC_API_URL=https://$GATEWAY_FQDN
+
+      - name: Smoke test
+        run: |
+          GATEWAY_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n api-gateway --query properties.configuration.ingress.fqdn -o tsv)
+          FRONTEND_FQDN=$(az containerapp show -g "$RESOURCE_GROUP" -n frontend --query properties.configuration.ingress.fqdn -o tsv)
+          curl --fail --retry 10 --retry-delay 10 "https://$GATEWAY_FQDN/health"
+          echo "Gateway: https://$GATEWAY_FQDN"
+          echo "Frontend: https://$FRONTEND_FQDN"

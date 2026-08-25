@@ -76,22 +76,22 @@ BASE_BACKEND_ENV="APP_ENV=production,DEBUG=false,STORAGE_BACKEND=gcs,GCS_BUCKET_
 DB_FLAGS=(--add-cloudsql-instances="${INSTANCE_CONNECTION_NAME}")
 REDIS_FLAGS=(--vpc-connector="${VPC_CONNECTOR}" --vpc-egress=private-ranges-only)
 
-deploy_run_service "auth-service" "8001" "internal" "1" "512Mi" \
+deploy_run_service "auth-service" "8001" "all" "1" "512Mi" \
   "${BASE_BACKEND_ENV}" \
   "${DB_SECRETS},${REDIS_SECRETS}" \
   "${DB_FLAGS[@]}" "${REDIS_FLAGS[@]}"
 
-deploy_run_service "boq-service" "8002" "internal" "1" "1Gi" \
+deploy_run_service "boq-service" "8002" "all" "1" "1Gi" \
   "${BASE_BACKEND_ENV}" \
   "${DB_SECRETS},${REDIS_SECRETS}" \
   "${DB_FLAGS[@]}" "${REDIS_FLAGS[@]}"
 
-deploy_run_service "worklog-service" "8003" "internal" "1" "1Gi" \
+deploy_run_service "worklog-service" "8003" "all" "1" "1Gi" \
   "${BASE_BACKEND_ENV}" \
   "${DB_SECRETS},${REDIS_SECRETS}" \
   "${DB_FLAGS[@]}" "${REDIS_FLAGS[@]}"
 
-deploy_run_service "inventory-service" "8004" "internal" "1" "512Mi" \
+deploy_run_service "inventory-service" "8004" "all" "1" "512Mi" \
   "${BASE_BACKEND_ENV}" \
   "${DB_SECRETS},${REDIS_SECRETS}" \
   "${DB_FLAGS[@]}" "${REDIS_FLAGS[@]}"
@@ -104,12 +104,12 @@ if secret_exists "${SERVICE_PREFIX}-qdrant-api-key"; then
   AI_SECRETS="${AI_SECRETS},QDRANT_API_KEY=${SERVICE_PREFIX}-qdrant-api-key:latest"
 fi
 
-deploy_run_service "ai-service" "8005" "internal" "2" "2Gi" \
+deploy_run_service "ai-service" "8005" "all" "2" "2Gi" \
   "${BASE_BACKEND_ENV},QDRANT_URL=${QDRANT_URL:-},LLM_PROVIDER=${LLM_PROVIDER},LLM_MODEL=${LLM_MODEL}" \
   "${AI_SECRETS}" \
   "${DB_FLAGS[@]}" "${REDIS_FLAGS[@]}"
 
-deploy_run_service "analytics-service" "8006" "internal" "1" "1Gi" \
+deploy_run_service "analytics-service" "8006" "all" "1" "1Gi" \
   "${BASE_BACKEND_ENV}" \
   "${DB_SECRETS},${REDIS_SECRETS}" \
   "${DB_FLAGS[@]}" "${REDIS_FLAGS[@]}"
@@ -148,7 +148,7 @@ FRONTEND_URL="$(service_url frontend)"
 echo "Deployment complete."
 echo "Frontend: ${FRONTEND_URL}"
 echo "API Gateway: ${API_GATEWAY_URL}"
-echo "Backend services are deployed with internal ingress."
+echo "Backend services are reachable by the API Gateway through Cloud Run URLs."
 echo "Note: Celery workers are not deployed by this script. Deploy BOQ workers on GKE/Compute Engine or refactor to Cloud Tasks before enabling large BOQ imports."
 echo "Run database migration separately before first login:"
 echo "  ./scripts/gcp-migrate-db.sh"
